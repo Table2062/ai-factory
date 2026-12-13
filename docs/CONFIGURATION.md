@@ -79,6 +79,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
    - `agent-rust-tauri`: Rust, pnpm, and the Tauri libraries for a Tauri application.
    - `agent-rust-gpui`: Rust, the GPUI libraries (X11, Wayland, Vulkan, fonts), and the `docker` client.
+   - `agent-python`: Python 3.12 and uv for Python projects with `uv.lock`.
    - `agent-akamai`: Python 3.12 with uv, Terraform, shellcheck, Java 17, the Akamai CLI with its packages, and the Sandbox Client. Only public tools: no private code.
 
    A remote runner host needs only Docker. Set `pull: always` on its runner in `factory.yaml`: then each run gets the newest image.
