@@ -13,13 +13,19 @@ Claude Code, Copilot CLI, and OpenCode run in Docker containers, on this host or
 - This file is the source of the rules. `CLAUDE.md` is a symbolic link to this file.
 - Skills stay in `.agents/skills/`. `.claude/skills` is a symbolic link to that folder.
 - Write documents in Simplified Technical English.
-- Record each new architecture decision in `docs/DECISIONS.md`: the parts, their boundaries, the data flow, the owner of a state, the security, or a constraint of an external system. Do not record a decision about the screens, the style of the code, or the tools. Write only the decisions that are true now, with their reasons. Change a decision in its place. Do not write dates, statuses, stages, issue numbers, or history in it.
+- `docs/DECISIONS.md` keeps only the large architecture decisions. Most changes add nothing to it. A feature or a story never gets its own section there. Add or change a decision only for these subjects:
+  - a key point of the human in the loop: where the factory stops a task and waits for a person;
+  - the infrastructure: the services, the deploy, the containers, the network;
+  - the runners and the agents in them;
+  - the database and Temporal, only when the decision is a rule for all the code (for example, a replay rule).
+  - Do not write how a feature works: its events, its edge cases, its access checks, its tables, or its routes. The code, the tests, `docs/ARCHITECTURE.md`, and `SECURITY.md` have them.
+  - Do not write a decision about the screens, the style of the code, or the tools. Write only the decisions that are true now, with their reasons. Change a decision in its place. Do not write dates, statuses, stages, issue numbers, or history in it.
 - Do not write a list of the tools and the approaches that were not selected, in any document.
 - Do not write comments in the code of `apps/*/src`, `packages/*/src`, and `apps/*/test`. Use a name, a type, or a test in place of a comment. `apps/factory/test/no-comments.test.ts` fails for each comment that is not permitted.
   - Permitted: a tool directive (`biome-ignore`, `@ts-expect-error`, `#!`) and a comment that starts with `why:`.
   - A `why:` comment tells only a constraint of an external system, a Temporal replay rule, a race, or a non-obvious limit. Example: `// why: GitHub gives 404, not 403, for a private repository with no access.`
   - A `//` line directly after a `why:` line is part of it.
-  - If a comment records a design decision, write it in `docs/DECISIONS.md`.
+  - If a comment records a design decision, remove it. Write the decision in `docs/DECISIONS.md` only when it matches the rule above.
   - Do not write a section divider, commented-out code, or a history of changes ("now uses X").
 - In YAML, shell, Dockerfile, and CSS files, and in configuration examples, keep the comments that tell a person how to set a value. Do not write other comments there too.
 - Keep tool directives (`biome-ignore`, `@ts-expect-error`, `#!`, `# syntax=`).

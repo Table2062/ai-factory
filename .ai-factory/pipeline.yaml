@@ -17,7 +17,7 @@ steps:
     secrets: []
     extraInstructions: |
       Read CLAUDE.md and docs/DECISIONS.md before you change the code.
-      Record each new decision in docs/DECISIONS.md.
+      Change docs/DECISIONS.md only as CLAUDE.md tells: a large architecture decision about a key point of the human in the loop, the infrastructure, the runners, or a rule of the database or Temporal for all the code. A feature does not get its own section there.
       When the change adds or changes something that a user sets, sees, or does, update the user documents as CLAUDE.md tells (docs/CONFIGURATION.md for a setting, README.md for the start and the basic use, docs/USAGE.md for the dashboard and the task flow, docs/OTHERS.md for the rest).
       Write the documents in Simplified Technical English.
       Run "/work/in/check.sh" before each commit. It runs the gate tests, the type check, and the tests.
@@ -27,8 +27,8 @@ steps:
     secrets: []
     extraInstructions: |
       Read CLAUDE.md and docs/DECISIONS.md. A change that breaks a decision without a spec reason is a blocking finding.
-      Make sure that the change records its new decisions in docs/DECISIONS.md,
-      and that it updates docs/PIPELINE.md when it changes the pipeline settings.
+      Make sure that the change adds to docs/DECISIONS.md only what CLAUDE.md permits. A new section that describes one feature is a blocking finding.
+      Make sure that the change updates docs/PIPELINE.md when it changes the pipeline settings.
       A change that adds or changes something that a user sets, sees, or does, and does not update the user documents
       (README.md, docs/CONFIGURATION.md, docs/USAGE.md, docs/OTHERS.md, docs/SIMULATION.md, docs/MCP.md, docs/PIPELINE.md, docs/ARCHITECTURE.md, or charts/ai-factory/README.md where they apply), is a blocking finding.
   qa:
