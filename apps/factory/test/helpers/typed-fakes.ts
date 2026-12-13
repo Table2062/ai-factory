@@ -120,7 +120,7 @@ export class MemoryApiTokens implements Pick<ApiTokenRepository, keyof ApiTokenR
 }
 
 export const asStore = (fake: Partial<Pick<Store, keyof Store>>): Store =>
-  ({ apiTokens: new MemoryApiTokens(), ...fake }) as unknown as Store;
+  ({ apiTokens: new MemoryApiTokens(), profiles: { updateOwner: async () => undefined }, ...fake }) as unknown as Store;
 export const asGitHub = (fake: Partial<Pick<GitHubClient, keyof GitHubClient>>): GitHubClient =>
   fake as unknown as GitHubClient;
 
