@@ -1,11 +1,12 @@
 #!/bin/sh
-# Usage: pnpm images [ai-factory-base agent-node ...]. With no names, it builds all images, the base images first.
+# Usage: pnpm images [ai-factory-base agent-base agent-node ...]. With no names, it builds only ai-factory-base.
+# An agent-* image needs agent-base: give both names, or build agent-base first.
 # Set FACTORY_IMAGE_REGISTRY to use your registry, for example FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory.
 set -eu
 cd "$(dirname "$0")/../.."
 
 registry=${FACTORY_IMAGE_REGISTRY:-ghcr.io/akuchin/ai-factory}
-names=$(echo ${*:-$(cd infra/images && ls -d ai-factory-base agent-*)})
+names=${*:-ai-factory-base}
 
 build() {
   case "$1" in

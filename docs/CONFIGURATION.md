@@ -10,7 +10,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
 1. Get a model token and set `agent` (`claude-code`, `copilot-cli`, or `opencode`). See steps 4 and 5 in [Make the configuration](#make-the-configuration).
 2. Give the factory access to GitHub with a GitHub App or a token, and set `github.write: true`. See [GitHub access: an App or a token](#github-access-an-app-or-a-token).
-3. Get the agent images. The default images `ghcr.io/akuchin/ai-factory/<name>:1` are private to the author. Build them with `pnpm images`, or push them to your registry. See step 6 in [Make the configuration](#make-the-configuration) and [Private agent images](#private-agent-images).
+3. Get the agent images. The default images `ghcr.io/akuchin/ai-factory/<name>:1` are private to the author. Build them with `pnpm images agent-base`, or push them to your registry. See step 6 in [Make the configuration](#make-the-configuration) and [Private agent images](#private-agent-images).
 4. Add a runner with `type: docker` to `runners`, and put its name or a label in `runsOn` of the repository. See [Runner labels](#runner-labels).
 5. Add the entry of the repository to `repositories`. See [Add a repository](#add-a-repository).
 6. Make the issue label of the repository on GitHub (`label`, default `factory`): `gh label create factory -R <owner>/<repo>`, or **Create label** on the Repositories page. See [Add a repository from the dashboard](#add-a-repository-from-the-dashboard).
@@ -63,12 +63,12 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.credentialEnv`. The `opencode` command gets each variable that is set.
 
-6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
+6. Get the agent images. The workflow `Images` builds only `ai-factory-base` in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/ai-factory-base:1`) when a file in `infra/images/ai-factory-base/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The workflow does not build `agent-base` and the `agent-*` images. Their packages that are in the registry stay, and the factory pulls them. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build the images on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
    ```sh
-   pnpm images              # all images
-   pnpm images agent-node   # one image
-   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the names of your registry
+   pnpm images                         # only ai-factory-base
+   pnpm images agent-base agent-node   # an agent-* image needs agent-base
+   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images agent-base   # the names of your registry
    ```
 
    The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.image`, `copilot.image`, and `opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
