@@ -223,20 +223,26 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     expect(() => load(env('{ name: c, path: /opt/mise/x }'))).toThrow(/must not use the path \/opt\/mise\/x/);
   });
 
-  it('gives no vars to an environment, and refuses a var of the runner or of a secret', () => {
-    expect(load(`${minimal}environments:\n  plain: { image: img }\n`).environments.plain?.vars).toEqual({});
-    const vars = (v: string) => `${minimal}environments:\n  j: { image: img, vars: { ${v} } }\n`;
+  it('reads plain values and secrets in env, and refuses a variable of the runner', () => {
+    const vars = (v: string) =>
+      `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { ${v} } }\n`;
     expect(
-      load(vars('GRADLE_USER_HOME: /cache/gradle, npm_config_store_dir: /cache/pnpm')).environments.j?.vars,
+      load(vars('GRADLE_USER_HOME: /cache/gradle, npm_config_store_dir: /cache/pnpm, T: { secret: s }')).environments.j
+        ?.env,
     ).toEqual({
       GRADLE_USER_HOME: '/cache/gradle',
       npm_config_store_dir: '/cache/pnpm',
+      T: { secret: 's' },
     });
-    expect(() => load(vars('"A-B": x'))).toThrow(/vars.A-B: Invalid key in record/);
+    expect(() => load(vars('"A-B": x'))).toThrow(/env.A-B: Invalid key in record/);
+    expect(() => load(vars('T: { secret: missing }'))).toThrow(/uses the secret "missing"/);
     for (const name of ['PATH', 'DOCKER_HOST', 'MISE_DATA_DIR', 'FACTORY_X', 'CLAUDE_CODE_OAUTH_TOKEN'])
-      expect(() => load(vars(`${name}: x`))).toThrow(new RegExp(`must not set the variable ${name} in "vars"`));
-    const both = `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { A: s }, vars: { A: x } }\n`;
-    expect(() => load(both)).toThrow(/sets the variable A in "env" and in "vars"/);
+      expect(() => load(vars(`${name}: x`))).toThrow(new RegExp(`must not set the variable ${name}`));
+  });
+
+  it('refuses a plain value that is the name of a secret, the old form of a secret', () => {
+    const old = `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { T: s } }\n`;
+    expect(() => load(old)).toThrow(/the variable T of the environment "j" is "s", the name of a secret/);
   });
 
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {

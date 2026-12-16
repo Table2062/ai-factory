@@ -187,8 +187,9 @@ jira:
 #     files:
 #       - secret: akamai-edgerc
 #         path: /home/agent/.edgerc
+#     # Variables of the container. A string is a plain value. { secret: name } is a secret from "secrets".
 #     env:
-#       AKAMAI_DEBUG_CLIENT: akamai-debug-client
+#       AKAMAI_DEBUG_CLIENT: { secret: akamai-debug-client }
 #   java25-gradle:
 #     image: ghcr.io/akuchin/ai-factory/agent-java25-gradle:1
 #     # Each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
@@ -202,8 +203,9 @@ jira:
 #       gradle: "8.14.3"
 #     volumes:
 #       - name: factory-cache-gradle
-#         path: /cache/gradle
-#     env: {}
+#         path: /cache
+#     env:
+#       GRADLE_USER_HOME: /cache/gradle
 environments: {}
 
 # The tool cache of the runners. It is used only by the environments with "tools".
@@ -382,8 +384,6 @@ defaults:
     volumes: []
     files: []
     env: {}
-    # Plain variables of the agent container, for example GRADLE_USER_HOME: /cache/gradle. Not for secrets.
-    vars: {}
     # mise tools. Empty: no installer, the image must have all tools.
     tools: {}
     # true: each run gets its own Docker daemon (a docker:dind sidecar). The sidecar is privileged.

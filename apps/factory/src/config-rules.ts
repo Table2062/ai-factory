@@ -7,6 +7,8 @@ import {
   type FileConfig,
   SECRET_REF,
   pipelineLayers,
+  plainEnv,
+  secretEnv,
   type RepoConfig,
   type WithRepoConfig,
   WithPath,
@@ -54,7 +56,7 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
   const reserved = reservedEnvNames(data);
   for (const [name, e] of Object.entries(data.environments)) {
     const key = `environments.${name}`;
-    for (const secret of [...e.files.map((f) => f.secret), ...Object.values(e.env)]) {
+    for (const secret of [...e.files.map((f) => f.secret), ...Object.values(secretEnv(e.env))]) {
       if (!data.secrets[secret])
         fail(key, `the environment "${name}" uses the secret "${secret}", but "secrets" has no such secret.`);
     }
@@ -62,14 +64,16 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     const dupPath = paths.find((p, i) => paths.indexOf(p) !== i);
     if (dupPath) fail(key, `the environment "${name}" has two secret files with the path ${dupPath}.`);
     for (const v of Object.keys(e.env)) {
-      if (reserved.has(v) || v.startsWith('FACTORY_'))
+      if (reserved.has(v) || v.startsWith('FACTORY_') || v.startsWith('MISE_') || RUNNER_VARS.has(v))
         fail(key, `the environment "${name}" must not set the variable ${v}.`);
     }
-    for (const v of Object.keys(e.vars)) {
-      if (reserved.has(v) || v.startsWith('FACTORY_') || v.startsWith('MISE_') || RUNNER_VARS.has(v))
-        fail(key, `the environment "${name}" must not set the variable ${v} in "vars".`);
-      else if (v in e.env)
-        fail(key, `the environment "${name}" sets the variable ${v} in "env" and in "vars". Keep one.`);
+    for (const [v, value] of Object.entries(plainEnv(e.env))) {
+      if (data.secrets[value])
+        fail(
+          key,
+          `the variable ${v} of the environment "${name}" is "${value}", the name of a secret. ` +
+            `For the secret, write ${v}: { secret: ${value} }.`,
+        );
     }
     if (e.volumes.some((v) => v.name === data.toolcache.volume))
       fail(key, `the environment "${name}" must not mount the tool cache volume ${data.toolcache.volume}.`);

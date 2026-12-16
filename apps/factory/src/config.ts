@@ -284,10 +284,11 @@ export const FileSchema = z.object({
             z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
           ),
           files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
-          env: z.record(EnvName, SecretName),
-          vars: z
-            .record(VarName, z.string())
-            .describe('The plain variables of the agent container, for example the cache paths. Not for secrets.'),
+          env: z
+            .record(VarName, z.union([z.string(), z.object({ secret: SecretName }).strict()]))
+            .describe(
+              'The variables of the agent container. A string is a plain value. { secret: name } is a project secret.',
+            ),
           docker: z.boolean(),
           tools: Tools.describe(
             'The mise tools of the environment. Not empty: the installer puts them and the agent CLI in each run.',
@@ -437,6 +438,19 @@ export const ItemDefaults = z
   .strict();
 
 export type FileConfig = z.infer<typeof FileSchema>;
+export type EnvironmentEnv = FileConfig['environments'][string]['env'];
+
+export function plainEnv(env: EnvironmentEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])),
+  );
+}
+
+export function secretEnv(env: EnvironmentEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).flatMap(([name, value]) => (typeof value === 'string' ? [] : [[name, value.secret]])),
+  );
+}
 
 export interface WithRepoConfig {
   repo: string;

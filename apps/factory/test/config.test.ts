@@ -381,7 +381,7 @@ environments:
   akamai-tools:
     image: factory/agent-akamai:1
     files: [{ secret: akamai-edgerc, path: /home/agent/.edgerc }]
-    env: { API_TOKEN: api-token }
+    env: { API_TOKEN: { secret: api-token } }
 repositories:
   - repo: org/two
     tokenEnv: TWO_TOKEN
@@ -399,10 +399,14 @@ repositories:
     ['a relative path', 'files: [{ secret: edgerc, path: home/.edgerc }]', /absolute path/],
     ['a path with ".."', 'files: [{ secret: edgerc, path: /home/agent/../x }]', /path of a file/],
     ['a quote in the path', `files: [{ secret: edgerc, path: "/home/agent/a'b" }]`, /absolute path/],
-    ['a variable of the factory', 'env: { FACTORY_STEP: edgerc }', /must not set the variable FACTORY_STEP/],
-    ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: edgerc }', /must not set the variable/],
-    ['an OpenCode key', 'env: { OPENAI_API_KEY: edgerc }', /must not set the variable/],
-    ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: edgerc }', /must not set the variable/],
+    [
+      'a variable of the factory',
+      'env: { FACTORY_STEP: { secret: edgerc } }',
+      /must not set the variable FACTORY_STEP/,
+    ],
+    ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: { secret: edgerc } }', /must not set the variable/],
+    ['an OpenCode key', 'env: { OPENAI_API_KEY: { secret: edgerc } }', /must not set the variable/],
+    ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: { secret: edgerc } }', /must not set the variable/],
   ])('rejects %s', (_name, line, error) => {
     expect(() =>
       load(`publicUrl: http://localhost:8080
@@ -432,7 +436,7 @@ secrets:
 environments:
   akamai-tools:
     image: factory/agent-akamai:1
-    env: { ${name}: edgerc }
+    env: { ${name}: { secret: edgerc } }
 repositories:
   - repo: org/two
     tokenEnv: TWO_TOKEN

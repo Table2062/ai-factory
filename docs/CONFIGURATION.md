@@ -127,7 +127,7 @@ environments:
     volumes:
       - name: factory-cache-gradle
         path: /cache
-    vars:
+    env:
       GRADLE_USER_HOME: /cache/gradle   # a plain variable of the agent container
 claude:
   tools:
@@ -140,7 +140,7 @@ claude:
 - With no `tools` (the default), the run has no installer and uses only the image, as before.
 - The first run on a runner host downloads the tools (for example about 30 seconds for Claude Code, Java, and Node.js). The next runs only copy them (a few seconds).
 - The volume of an environment must not use `/opt/mise`, and no environment can mount the tool cache volume.
-- `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `vars`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.
+- `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `env`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.
 
 ### Add a repository
 
@@ -171,8 +171,8 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
-    vars:                               # plain variables of the agent container. Not for secrets: use "env" (see "Project secrets")
-      CARGO_TARGET_DIR: /cache/cargo-target
+    env:                                # the variables of the agent container. A string is a plain value
+      CARGO_TARGET_DIR: /cache/cargo-target   # a secret is { secret: name } (see "Project secrets")
     docker: false                       # true: each run gets its own Docker daemon, for example for Testcontainers
 
 github:
@@ -334,7 +334,7 @@ environments:
       - secret: akamai-edgerc
         path: /home/agent/.edgerc        # the path in the agent container
     env:
-      AKAMAI_DEBUG_CLIENT: akamai-debug-client   # the variable in the agent container
+      AKAMAI_DEBUG_CLIENT: { secret: akamai-debug-client }   # the variable in the agent container
 ```
 
 ```yaml
@@ -356,6 +356,7 @@ steps:
 2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.override.yaml`.
 3. Restart the factory: `pnpm run up`. Not `pnpm up`: it is the pnpm command `update`.
 
+- In `env`, a string is a plain value: each step gets it, and `docker inspect` shows it. Only `{ secret: name }` is a secret. The factory refuses a string that is the name of a secret, for example the old form `AKAMAI_DEBUG_CLIENT: akamai-debug-client`.
 - A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
 - The prepare script and the agent get the secrets. The check of the factory does not get them.
 - The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.

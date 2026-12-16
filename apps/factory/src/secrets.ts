@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import type { PipelineStep } from '@ai-factory/shared';
-import type { Config, RepoConfig } from './config';
+import { type Config, type RepoConfig, secretEnv } from './config';
 import { errorMessage } from './util';
 
 const dec = new TextDecoder();
@@ -19,7 +19,7 @@ export class SecretError extends Error {}
 export function grantedSecrets(config: Pick<Config, 'environments'>, repo: Pick<RepoConfig, 'environment'>): string[] {
   const env = repo.environment ? config.environments[repo.environment] : undefined;
   if (!env) return [];
-  return [...new Set([...env.files.map((f) => f.secret), ...Object.values(env.env)])];
+  return [...new Set([...env.files.map((f) => f.secret), ...Object.values(secretEnv(env.env))])];
 }
 
 function expandHome(path: string): string {
@@ -74,7 +74,7 @@ export function resolveStepSecrets(
     .filter((f) => want.has(f.secret))
     .map((f) => ({ ...f, content: readSecret(config, f.secret, processEnv) }));
   const env: Record<string, string> = {};
-  for (const [name, secret] of Object.entries(environment.env)) {
+  for (const [name, secret] of Object.entries(secretEnv(environment.env))) {
     if (want.has(secret)) env[name] = dec.decode(readSecret(config, secret, processEnv));
   }
   return { files, env };

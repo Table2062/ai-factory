@@ -1,5 +1,5 @@
 import type { Agent } from '../agent/types';
-import type { Config } from '../config';
+import { type Config, plainEnv } from '../config';
 import type { WorkspaceSpec } from '../runner/types';
 
 export function workspaceSpec(
@@ -19,7 +19,7 @@ export function workspaceSpec(
     volumes: environment?.volumes ?? [],
     docker: environment?.docker ?? false,
   };
-  const vars = environment?.vars ?? {};
+  const vars = environment ? plainEnv(environment.env) : {};
   if (Object.keys(vars).length > 0) spec.vars = vars;
   if (Object.keys(environmentTools).length === 0) return spec;
   return { ...spec, tools: { ...config.toolcache, tools: { ...agent.tools, ...environmentTools } } };
