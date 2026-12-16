@@ -149,6 +149,7 @@ export interface Agent {
   readonly usesWorkspaceInputs: boolean;
   readonly needsRepository?: boolean;
   readonly defaultImage: string;
+  readonly tools?: Record<string, string>;
   modelFor(tier: ModelTier): string | null;
   run(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;
   prepareForCheck?(input: AgentInput, ctx: AgentContext): Promise<AgentResult>;

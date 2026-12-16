@@ -200,7 +200,27 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
       },
       credentialEnv: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
       image: 'ghcr.io/akuchin/ai-factory/agent-base:1',
+      tools: { 'aqua:anomalyco/opencode': '1.19.6' },
     });
+  });
+
+  it('gives no tools to an environment, and the tool cache of the base image', () => {
+    const config = load(`${minimal}environments:\n  plain: { image: img }\n`);
+    expect(config.environments.plain?.tools).toEqual({});
+    expect(config.toolcache).toEqual({
+      image: 'ghcr.io/akuchin/ai-factory/ai-factory-base:1',
+      volume: 'factory-toolcache',
+    });
+  });
+
+  it('refuses a tool version that is a number, and a volume of the tool cache in an environment', () => {
+    expect(() => load(`${minimal}environments:\n  j: { image: img, tools: { gradle: 8.10 } }\n`)).toThrow(
+      /version as a string in quotes/,
+    );
+    const env = (volume: string) =>
+      `${minimal}environments:\n  j:\n    image: img\n    tools: { java: "21" }\n    volumes: [${volume}]\n`;
+    expect(() => load(env('{ name: factory-toolcache, path: /cache }'))).toThrow(/must not mount the tool cache/);
+    expect(() => load(env('{ name: c, path: /opt/mise/x }'))).toThrow(/must not use the path \/opt\/mise\/x/);
   });
 
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {

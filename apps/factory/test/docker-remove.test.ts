@@ -10,18 +10,20 @@ echo "$*" >> "$d/log"
 case "$1" in
   ps) cat "$d/ps.out" ;;
   network) [ "$2" = ls ] && cat "$d/net.out" ;;
+  volume) [ "$2" = ls ] && cat "$d/vol.out" ;;
   rm) if [ -f "$d/rm.err" ]; then cat "$d/rm.err" >&2; exit 1; fi ;;
 esac
 exit 0
 `;
 
 let dir: string;
-function setup(ps: string, net = '', rmErr?: string) {
+function setup(ps: string, net = '', rmErr?: string, vol = '') {
   dir = mkdtempSync(join(tmpdir(), 'fake-docker-'));
   writeFileSync(join(dir, 'docker'), SCRIPT);
   chmodSync(join(dir, 'docker'), 0o755);
   writeFileSync(join(dir, 'ps.out'), ps);
   writeFileSync(join(dir, 'net.out'), net);
+  writeFileSync(join(dir, 'vol.out'), vol);
   if (rmErr) writeFileSync(join(dir, 'rm.err'), rmErr);
   return new DockerRunner('test', 'local', 1, { ...process.env, PATH: `${dir}:${process.env.PATH}` }, 'missing', 300);
 }
@@ -36,6 +38,7 @@ describe('DockerRunner.remove', () => {
     expect(log()).toEqual([
       `ps --all --filter ${LABEL} --format {{.ID}}\t{{.Networks}}`,
       'rm --force --volumes abc123',
+      `volume ls --quiet --filter ${LABEL}`,
     ]);
   });
 
@@ -43,20 +46,31 @@ describe('DockerRunner.remove', () => {
     const r = setup('ws1\tfactory-7-abcd1234\ndind1\tfactory-7-abcd1234\n', 'net1\n');
     await r.remove(ws);
     const l = log();
-    expect(l).toHaveLength(4);
+    expect(l).toHaveLength(5);
     expect(l[1]).toBe('rm --force --volumes ws1 dind1');
     expect(l[2]).toBe(`network ls --quiet --filter ${LABEL}`);
     expect(l[3]).toBe('network rm net1');
+    expect(l[4]).toBe(`volume ls --quiet --filter ${LABEL}`);
   });
 
   it('removes an orphan network with no container', async () => {
     const r = setup('', 'net1\n');
     await r.remove(ws);
     const l = log();
-    expect(l).toHaveLength(3);
+    expect(l).toHaveLength(4);
     expect(l[1]).toMatch(/^network ls/);
     expect(l[2]).toBe('network rm net1');
     expect(l.some((x) => x.startsWith('rm '))).toBe(false);
+  });
+
+  it('removes the tool volume of the run after its containers', async () => {
+    const r = setup('ws1\tbridge\ntools1\tbridge\n', '', undefined, 'factory-7-abcd1234-tools\n');
+    await r.remove(ws);
+    expect(log().slice(1)).toEqual([
+      'rm --force --volumes ws1 tools1',
+      `volume ls --quiet --filter ${LABEL}`,
+      'volume rm factory-7-abcd1234-tools',
+    ]);
   });
 
   it('ignores "No such container" and throws on another rm error', async () => {

@@ -10,6 +10,8 @@ import {
   RUN_DIR,
   type Runner,
   type RunnerHealth,
+  TOOLS_DIR,
+  type ToolsSpec,
   type Workspace,
   type WorkspaceSpec,
   type WorkspaceState,
@@ -27,6 +29,59 @@ const DIND_ALIAS = 'docker';
 const DIND_READY_SECONDS = 60;
 const STDERR_LIMIT = 64_000;
 const FOLLOW_IDLE_LIMIT = 10;
+const AGENT_UID = 1000;
+const TOOLS_OUT = '/out';
+const SIDE_CONTAINERS = ['-docker', '-tools'];
+
+const TOOLS_SCRIPT = [
+  'set -eu',
+  `exec 9>${TOOLS_DIR}/.factory-lock`,
+  // why: mise does not wait for a parallel install of an aqua tool, so a second install can end before the files are there.
+  'flock 9',
+  'printf "%s" "$FACTORY_TOOLS" > /tmp/mise.toml',
+  'export MISE_GLOBAL_CONFIG_FILE=/tmp/mise.toml',
+  'mise install >&2',
+  'for t in "$@"; do',
+  '  p=$(mise where "$t")',
+  `  d=${TOOLS_OUT}/$(dirname "\${p#${TOOLS_DIR}/}")`,
+  '  mkdir -p "$d"',
+  '  cp -a "$p" "$d/"',
+  '  for l in "$(dirname "$p")"/*; do',
+  '    if [ -L "$l" ] && [ "$(readlink -f "$l")" = "$p" ]; then cp -a "$l" "$d/"; fi',
+  '  done',
+  'done',
+  `chown -R ${AGENT_UID}:${AGENT_UID} ${TOOLS_OUT}`,
+  'path=$(mise bin-paths | paste -sd: -)',
+  `mise env --json | jq -c --arg path "$path" '{path: $path, env: del(.PATH)}'`,
+].join('\n');
+
+export function toolsToml(tools: Record<string, string>): string {
+  const lines = Object.entries(tools).map(([name, version]) => `${JSON.stringify(name)} = ${JSON.stringify(version)}`);
+  return ['[tools]', ...lines, ''].join('\n');
+}
+
+export function parseToolsEnv(stdout: string, imagePath: string): Record<string, string> {
+  const last = stdout.trim().split('\n').at(-1) ?? '';
+  let parsed: { path?: unknown; env?: unknown };
+  try {
+    parsed = JSON.parse(last);
+  } catch {
+    throw new Error(`The installer gave no tool environment: ${last.slice(0, 500)}`);
+  }
+  const env: Record<string, string> = {};
+  const values = parsed.env && typeof parsed.env === 'object' ? Object.entries(parsed.env) : [];
+  for (const [key, value] of values) {
+    if (typeof value === 'string' && /^[A-Z_][A-Z0-9_]*$/.test(key) && !key.startsWith('MISE_')) env[key] = value;
+  }
+  const toolPath = typeof parsed.path === 'string' ? parsed.path : '';
+  env.PATH = [toolPath, imagePath].filter(Boolean).join(':');
+  return env;
+}
+
+interface InstalledTools {
+  volume: string;
+  env: Record<string, string>;
+}
 
 const quote = (s: string) => `'${s.replaceAll("'", "'\\''")}'`;
 
@@ -117,6 +172,11 @@ export class DockerRunner implements Runner {
     const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);
+    if (spec.tools) {
+      const tools = await this.installTools(name, labels, spec.image, spec.tools, emit, signal);
+      args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);
+      for (const [key, value] of Object.entries(tools.env)) args.push('--env', `${key}=${value}`);
+    }
     if (spec.docker) {
       await this.startDind(name, labels, emit, signal);
       args.push(
@@ -150,6 +210,80 @@ export class DockerRunner implements Runner {
       text: `Started container ${id}.`,
     });
     return { id, runner: this.name, runId: spec.runId };
+  }
+
+  private async installTools(
+    name: string,
+    labels: string[],
+    image: string,
+    spec: ToolsSpec,
+    emit: Emit,
+    signal?: AbortSignal,
+  ): Promise<InstalledTools> {
+    const names = Object.keys(spec.tools);
+    emit('runner', {
+      type: 'log',
+      level: 'info',
+      text: `Installing the tools with ${spec.image}: ${names.map((t) => `${t}@${spec.tools[t]}`).join(', ')}.`,
+    });
+    const started = Date.now();
+    const imagePath = await this.must(
+      ['run', '--rm', `--pull=${this.pull}`, '--entrypoint', 'printenv', image, 'PATH'],
+      {
+        signal,
+        timeout: false,
+      },
+    );
+    if (signal?.aborted) throw new AbortError();
+    const volume = `${name}-tools`;
+    await this.must(['volume', 'create', ...labels, volume], { signal });
+    if (signal?.aborted) throw new AbortError();
+    const r = await this.call(
+      [
+        'run',
+        '--rm',
+        `--pull=${this.pull}`,
+        '--name',
+        volume,
+        ...labels,
+        '--user',
+        'root',
+        '--workdir',
+        '/',
+        '--volume',
+        `${spec.volume}:${TOOLS_DIR}`,
+        '--volume',
+        `${volume}:${TOOLS_OUT}`,
+        '--env',
+        `MISE_DATA_DIR=${TOOLS_DIR}`,
+        '--env',
+        `MISE_CACHE_DIR=${TOOLS_DIR}/cache`,
+        '--env',
+        'MISE_YES=1',
+        '--env',
+        `FACTORY_TOOLS=${toolsToml(spec.tools)}`,
+        '--entrypoint',
+        'sh',
+        spec.image,
+        '-c',
+        TOOLS_SCRIPT,
+        'sh',
+        ...names,
+      ],
+      { signal, timeout: false },
+    );
+    if (signal?.aborted) throw new AbortError();
+    if (r.exitCode !== 0) {
+      const lastLines = r.stderr.trim().split('\n').slice(-10).join('\n');
+      throw new Error(`Cannot install the tools (exit code ${r.exitCode}): ${lastLines}`);
+    }
+    const env = parseToolsEnv(dec.decode(r.stdout), dec.decode(imagePath.stdout).trim());
+    emit('runner', {
+      type: 'log',
+      level: 'info',
+      text: `Installed the tools in ${Math.round((Date.now() - started) / 1000)} s.`,
+    });
+    return { volume, env };
   }
 
   private async startDind(name: string, labels: string[], emit: Emit, signal?: AbortSignal): Promise<void> {
@@ -230,16 +364,18 @@ export class DockerRunner implements Runner {
     const onOwnNetwork = rows.some(([, nets]) =>
       (nets ?? '').split(',').some((n) => n.trim() !== '' && n.trim() !== 'bridge'),
     );
-    if (ids.length && !onOwnNetwork) return;
-    const nets = dec
-      .decode((await this.must(['network', 'ls', '--quiet', '--filter', filter])).stdout)
+    if (!ids.length || onOwnNetwork) await this.removeLabeled('network', filter, /No such network|not found/i);
+    await this.removeLabeled('volume', filter, /No such volume|not found/i);
+  }
+
+  private async removeLabeled(kind: 'network' | 'volume', filter: string, missing: RegExp): Promise<void> {
+    const names = dec
+      .decode((await this.must([kind, 'ls', '--quiet', '--filter', filter])).stdout)
       .split('\n')
       .filter(Boolean);
-    if (nets.length) {
-      const r = await this.call(['network', 'rm', ...nets]);
-      if (r.exitCode !== 0 && !/No such network|not found/i.test(r.stderr))
-        throw new Error(`docker network rm failed: ${r.stderr.trim()}`);
-    }
+    if (!names.length) return;
+    const r = await this.call([kind, 'rm', ...names]);
+    if (r.exitCode !== 0 && !missing.test(r.stderr)) throw new Error(`docker ${kind} rm failed: ${r.stderr.trim()}`);
   }
 
   async copyIn(ws: Workspace, files: FileBundle, opts: CopyInOptions = {}): Promise<void> {
@@ -339,7 +475,7 @@ export class DockerRunner implements Runner {
       .split('\n')
       .filter(Boolean)
       .map((l) => l.split('\t') as [string, string, string])
-      .find(([, name]) => !name.endsWith('-docker'));
+      .find(([, name]) => !SIDE_CONTAINERS.some((suffix) => name.endsWith(suffix)));
     if (!row) return { workspace: null, started: false, exited: false };
     const workspace = { id: row[0], runner: this.name, runId };
     if (row[2] !== 'running') return { workspace, started: false, exited: false };
@@ -398,8 +534,21 @@ export class DockerRunner implements Runner {
       '--format',
       `{{.Name}}\t{{.Label "${LABEL}"}}`,
     ]);
-    const withContainer = new Set(containers.map(([, runId]) => runId));
-    return [...containers, ...networks.filter(([, runId]) => !withContainer.has(runId))]
+    const volumes = await rows([
+      'volume',
+      'ls',
+      '--filter',
+      `label=${LABEL}`,
+      '--format',
+      `{{.Name}}\t{{.Label "${LABEL}"}}`,
+    ]);
+    const seen = new Set(containers.map(([, runId]) => runId));
+    const extra = [...networks, ...volumes].filter(([, runId]) => {
+      if (seen.has(runId)) return false;
+      seen.add(runId);
+      return true;
+    });
+    return [...containers, ...extra]
       .filter(([, runId]) => !activeRunIds.has(runId))
       .map(([id, runId]) => ({ id, runner: this.name, runId }));
   }

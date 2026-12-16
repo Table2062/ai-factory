@@ -80,6 +80,9 @@ claude:
   credentialEnv: [CLAUDE_CODE_OAUTH_TOKEN]
   # The image for repositories with no environment.
   image: ghcr.io/akuchin/ai-factory/agent-base:1
+  # The mise tools of the agent CLI. The installer puts them in each run of an environment with "tools".
+  tools:
+    "aqua:anthropics/claude-code": "2.1.323"
 
 copilot:
   # Copilot model IDs. Copilot CLI has no model aliases and no Fable model.
@@ -92,6 +95,8 @@ copilot:
   # The first variable that is set goes to the container as COPILOT_GITHUB_TOKEN.
   credentialEnv: [COPILOT_GITHUB_TOKEN]
   image: ghcr.io/akuchin/ai-factory/agent-base:1
+  tools:
+    "aqua:github/copilot-cli": "1.0.112"
 
 opencode:
   # OpenCode model IDs: provider/model. The provider of the model selects the key variable.
@@ -104,6 +109,8 @@ opencode:
   # Each variable that is set goes to the agent container with its own name.
   credentialEnv: [ANTHROPIC_API_KEY, OPENAI_API_KEY, GOOGLE_GENERATIVE_AI_API_KEY, OPENROUTER_API_KEY]
   image: ghcr.io/akuchin/ai-factory/agent-base:1
+  tools:
+    "aqua:anomalyco/opencode": "1.19.6"
 
 github:
   # false: the factory only reads GitHub. The task branch stays in the factory.
@@ -186,7 +193,25 @@ jira:
 #     image: ghcr.io/akuchin/ai-factory/agent-java25-gradle:1
 #     # Each run gets its own Docker daemon (a docker:dind sidecar), for example for Testcontainers.
 #     docker: true
+#   java21:
+#     # The image with no agent and no language. The installer puts the tools and the agent CLI in each run.
+#     image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
+#     # mise tools (https://mise.jdx.dev/registry.html). Write each version in quotes.
+#     tools:
+#       java: "zulu-21.54.201.0"
+#       gradle: "8.14.3"
+#     volumes:
+#       - name: factory-cache-gradle
+#         path: /cache/gradle
+#     env: {}
 environments: {}
+
+# The tool cache of the runners. It is used only by the environments with "tools".
+# Before each run, the installer container installs the tools with mise into the volume on the runner host,
+# and copies them into a new volume of the run. The agent sees only this copy, on /opt/mise.
+toolcache:
+  image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
+  volume: factory-toolcache
 
 # The target repositories. factory.yaml must give at least one. Each repository gets the values of
 # defaults.repository. Each repository sets one of the two: "app" (a name in github.apps) or "tokenEnv"
@@ -357,6 +382,8 @@ defaults:
     volumes: []
     files: []
     env: {}
+    # mise tools. Empty: no installer, the image must have all tools.
+    tools: {}
     # true: each run gets its own Docker daemon (a docker:dind sidecar). The sidecar is privileged.
     docker: false
   runner:

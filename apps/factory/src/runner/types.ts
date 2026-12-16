@@ -9,7 +9,16 @@ export interface WorkspaceSpec {
   env: Record<string, string>;
   volumes?: { name: string; path: string }[];
   docker?: boolean;
+  tools?: ToolsSpec;
 }
+
+export interface ToolsSpec {
+  image: string;
+  volume: string;
+  tools: Record<string, string>;
+}
+
+export const TOOLS_DIR = '/opt/mise';
 
 export interface Workspace {
   id: string;

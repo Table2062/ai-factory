@@ -16,6 +16,7 @@ import type { GitHubAuth } from './github/auth';
 import type { JiraSettings } from './jira/settings';
 import { mcpStepErrors, mergePipeline, PipelineError, repoMcpServers } from './pipeline/load';
 import { overLimits } from './pipeline/schema';
+import { TOOLS_DIR } from './runner/types';
 
 export function agentErrors(config: {
   agent: string;
@@ -62,6 +63,11 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
       if (reserved.has(v) || v.startsWith('FACTORY_'))
         fail(key, `the environment "${name}" must not set the variable ${v}.`);
     }
+    if (e.volumes.some((v) => v.name === data.toolcache.volume))
+      fail(key, `the environment "${name}" must not mount the tool cache volume ${data.toolcache.volume}.`);
+    const clash = e.volumes.find((v) => v.path === TOOLS_DIR || v.path.startsWith(`${TOOLS_DIR}/`));
+    if (Object.keys(e.tools).length > 0 && clash)
+      fail(key, `the environment "${name}" has "tools", so its volume must not use the path ${clash.path}.`);
   }
   return errors;
 }

@@ -191,11 +191,20 @@ const IdTokenProvider = z
   .strict();
 const AuthProvider = z.discriminatedUnion('flow', [CodeProvider, IdTokenProvider]);
 
+const ToolName = z
+  .string()
+  .regex(/^[A-Za-z0-9@][A-Za-z0-9@:/._-]*$/, 'use a mise tool name, for example java or aqua:owner/repo');
+const ToolVersion = z
+  .string({ error: 'write the version as a string in quotes, for example "8.10"' })
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._+-]*$/, 'use a mise version, for example 21 or zulu-21.54.201.0');
+const Tools = z.record(ToolName, ToolVersion);
+
 const AgentSettings = z
   .object({
     models: ModelMap,
     credentialEnv: z.array(EnvName).min(1),
     image: z.string().min(1),
+    tools: Tools.describe('The mise tools of the agent CLI. The installer adds them to an environment with "tools".'),
   })
   .strict();
 
@@ -276,10 +285,23 @@ export const FileSchema = z.object({
           files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
           env: z.record(EnvName, SecretName),
           docker: z.boolean(),
+          tools: Tools.describe(
+            'The mise tools of the environment. Not empty: the installer puts them and the agent CLI in each run.',
+          ),
         })
         .strict(),
     )
     .describe('The environment templates by name.'),
+  toolcache: z
+    .object({
+      image: z.string().min(1).describe('The image of the installer. It must have mise, flock, and jq.'),
+      volume: z
+        .string()
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
+        .describe('The Docker volume on each runner host that keeps the installed tools.'),
+    })
+    .strict()
+    .describe('The tool cache of the runners for the environments with "tools".'),
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),

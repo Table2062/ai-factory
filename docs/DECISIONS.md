@@ -181,7 +181,9 @@ Reason: the text of an issue goes to an agent, and the agent has the model token
 
 - The images contain only public tools: no private code and no secrets.
 - The agent runs as a user that is not root. Reason: Claude Code refuses to skip the permission checks for root.
-- The images in the registry are private. Reason: the licences of Claude Code and Copilot CLI give no permission to share copies.
+- The images with an agent CLI in the registry are private. Reason: the licences of Claude Code and Copilot CLI give no permission to share copies.
+- An environment can get its tools and the agent CLI from a tool cache on the runner host, not from its image. An installer container installs them with mise into the cache, and copies them into a volume of the run. Reason: one base image with no agent CLI (`ai-factory-base`) serves all projects and can be public, and a new tool version needs no image build.
+- Only the installer writes the tool cache. The agent gets only the copy of its run. Reason: with write access to a shared cache, one task can change the tools of all other tasks.
 - The image names include the registry. Reason: with no registry, Docker can pull a missing image from Docker Hub, where anyone can own the name.
 
 ### Project secrets

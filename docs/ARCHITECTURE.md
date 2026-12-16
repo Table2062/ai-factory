@@ -427,7 +427,8 @@ sequenceDiagram
     A->>S: startRun
     A->>M: fetch, then bundle of base and task branch
     A->>P: acquire a slot, heartbeat while waiting
-    A->>R: start workspace with image, env, volumes
+    A->>R: start workspace with image, env, volumes, tools
+    R->>R: installer: tools into the tool cache, copy into the run volume
     A->>R: copyIn /work/in: prompt, bundle, notes, secrets
     R->>C: setup.sh: checkout /work/repo
     R->>C: prepare script of the project
@@ -486,6 +487,17 @@ Error handling:
 ### Docker in a run
 
 With `docker: true` in the environment template, the Docker runner makes a network for the run and starts a `docker:dind` sidecar container in it, with the network alias `docker`. The workspace joins the network and gets `DOCKER_HOST=tcp://docker:2375` and `TESTCONTAINERS_HOST_OVERRIDE=docker`. The removal of the run deletes the workspace, the sidecar with its volume, and the network. The cleanup at the start also finds a network with no container.
+
+### Tools of a run
+
+With `tools` in the environment template, the workspace spec has the tools of the environment and the agent CLI (`workspace-spec.ts`). Before the workspace starts, the Docker runner:
+
+1. Reads `PATH` of the image of the workspace in a short container of this image.
+2. Makes the volume `<container>-tools` with the labels of the run.
+3. Runs the installer container `<container>-tools` of `toolcache.image` as root, with the tool cache volume on `/opt/mise` and the run volume on `/out`. With a `flock` on the cache, it runs `mise install`, copies the folder of each tool (and the links of mise to it) to the same path in `/out`, and prints the bin paths and the variables of the tools as JSON.
+4. Starts the workspace with the run volume on `/opt/mise`, so each path stays the same, and with `PATH` (the tool paths before the image path) and the tool variables.
+
+The removal of the run deletes the volumes with the label of the run. The cleanup at the start also finds a volume with no container. A failed installation fails the start of the run with the last lines of the installer.
 
 ## Git data flow
 
