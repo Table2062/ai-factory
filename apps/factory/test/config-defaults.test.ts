@@ -226,9 +226,13 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
   it('gives no vars to an environment, and refuses a var of the runner or of a secret', () => {
     expect(load(`${minimal}environments:\n  plain: { image: img }\n`).environments.plain?.vars).toEqual({});
     const vars = (v: string) => `${minimal}environments:\n  j: { image: img, vars: { ${v} } }\n`;
-    expect(load(vars('GRADLE_USER_HOME: /cache/gradle')).environments.j?.vars).toEqual({
+    expect(
+      load(vars('GRADLE_USER_HOME: /cache/gradle, npm_config_store_dir: /cache/pnpm')).environments.j?.vars,
+    ).toEqual({
       GRADLE_USER_HOME: '/cache/gradle',
+      npm_config_store_dir: '/cache/pnpm',
     });
+    expect(() => load(vars('"A-B": x'))).toThrow(/vars.A-B: Invalid key in record/);
     for (const name of ['PATH', 'DOCKER_HOST', 'MISE_DATA_DIR', 'FACTORY_X', 'CLAUDE_CODE_OAUTH_TOKEN'])
       expect(() => load(vars(`${name}: x`))).toThrow(new RegExp(`must not set the variable ${name} in "vars"`));
     const both = `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { A: s }, vars: { A: x } }\n`;
