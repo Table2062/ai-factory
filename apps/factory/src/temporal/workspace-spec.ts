@@ -19,6 +19,8 @@ export function workspaceSpec(
     volumes: environment?.volumes ?? [],
     docker: environment?.docker ?? false,
   };
+  const vars = environment?.vars ?? {};
+  if (Object.keys(vars).length > 0) spec.vars = vars;
   if (Object.keys(environmentTools).length === 0) return spec;
   return { ...spec, tools: { ...config.toolcache, tools: { ...agent.tools, ...environmentTools } } };
 }

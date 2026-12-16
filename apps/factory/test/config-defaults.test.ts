@@ -223,6 +223,18 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
     expect(() => load(env('{ name: c, path: /opt/mise/x }'))).toThrow(/must not use the path \/opt\/mise\/x/);
   });
 
+  it('gives no vars to an environment, and refuses a var of the runner or of a secret', () => {
+    expect(load(`${minimal}environments:\n  plain: { image: img }\n`).environments.plain?.vars).toEqual({});
+    const vars = (v: string) => `${minimal}environments:\n  j: { image: img, vars: { ${v} } }\n`;
+    expect(load(vars('GRADLE_USER_HOME: /cache/gradle')).environments.j?.vars).toEqual({
+      GRADLE_USER_HOME: '/cache/gradle',
+    });
+    for (const name of ['PATH', 'DOCKER_HOST', 'MISE_DATA_DIR', 'FACTORY_X', 'CLAUDE_CODE_OAUTH_TOKEN'])
+      expect(() => load(vars(`${name}: x`))).toThrow(new RegExp(`must not set the variable ${name} in "vars"`));
+    const both = `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { A: s }, vars: { A: x } }\n`;
+    expect(() => load(both)).toThrow(/sets the variable A in "env" and in "vars"/);
+  });
+
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {
     const config = load(`${minimal}pipeline: { steps: { code: { agent: copilot-cli } } }\n`);
     const codeAgent = (agent?: 'claude-code') =>

@@ -42,6 +42,7 @@ const spec: WorkspaceSpec = {
   runId: 'abcd1234-run',
   image: 'agent-img',
   env: {},
+  vars: { GRADLE_USER_HOME: '/cache/gradle' },
   tools: {
     image: 'base-img',
     volume: 'factory-toolcache',
@@ -65,6 +66,7 @@ describe('DockerRunner tools', () => {
     expect(install).toMatch(/base-img -c .* sh java aqua:anthropics\/claude-code$/);
     const agent = l[3] ?? '';
     expect(agent).toContain('--volume factory-7-abcd1234-tools:/opt/mise');
+    expect(agent).toContain('--env GRADLE_USER_HOME=/cache/gradle');
     expect(agent).toContain('--env JAVA_HOME=/opt/mise/installs/java/21');
     expect(agent).toContain(
       '--env PATH=/opt/mise/installs/java/21/bin:/opt/mise/installs/node/24/bin:/usr/local/bin:/usr/bin:/bin',

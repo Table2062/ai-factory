@@ -172,6 +172,7 @@ export class DockerRunner implements Runner {
     const args = ['run', `--pull=${this.pull}`, '--detach', '--init', '--name', name, ...labels, '--workdir', WORK_DIR];
     for (const v of spec.volumes ?? []) args.push('--volume', `${v.name}:${v.path}`);
     for (const key of Object.keys(spec.env)) args.push('--env', key);
+    for (const [key, value] of Object.entries(spec.vars ?? {})) args.push('--env', `${key}=${value}`);
     if (spec.tools) {
       const tools = await this.installTools(name, labels, spec.image, spec.tools, emit, signal);
       args.push('--volume', `${tools.volume}:${TOOLS_DIR}`);

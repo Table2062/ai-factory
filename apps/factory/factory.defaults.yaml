@@ -382,6 +382,8 @@ defaults:
     volumes: []
     files: []
     env: {}
+    # Plain variables of the agent container, for example GRADLE_USER_HOME: /cache/gradle. Not for secrets.
+    vars: {}
     # mise tools. Empty: no installer, the image must have all tools.
     tools: {}
     # true: each run gets its own Docker daemon (a docker:dind sidecar). The sidecar is privileged.

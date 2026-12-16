@@ -34,6 +34,8 @@ export function agentErrors(config: {
   ];
 }
 
+const RUNNER_VARS = new Set(['DOCKER_HOST', 'TESTCONTAINERS_HOST_OVERRIDE']);
+
 function reservedEnvNames(data: FileConfig): Set<string> {
   return new Set([
     'HOME',
@@ -62,6 +64,12 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     for (const v of Object.keys(e.env)) {
       if (reserved.has(v) || v.startsWith('FACTORY_'))
         fail(key, `the environment "${name}" must not set the variable ${v}.`);
+    }
+    for (const v of Object.keys(e.vars)) {
+      if (reserved.has(v) || v.startsWith('FACTORY_') || v.startsWith('MISE_') || RUNNER_VARS.has(v))
+        fail(key, `the environment "${name}" must not set the variable ${v} in "vars".`);
+      else if (v in e.env)
+        fail(key, `the environment "${name}" sets the variable ${v} in "env" and in "vars". Keep one.`);
     }
     if (e.volumes.some((v) => v.name === data.toolcache.volume))
       fail(key, `the environment "${name}" must not mount the tool cache volume ${data.toolcache.volume}.`);

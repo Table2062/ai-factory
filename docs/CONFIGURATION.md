@@ -126,8 +126,9 @@ environments:
       "aqua:helm/helm": "4.3.2"
     volumes:
       - name: factory-cache-gradle
-        path: /cache/gradle
-    env: {}
+        path: /cache
+    vars:
+      GRADLE_USER_HOME: /cache/gradle   # a plain variable of the agent container
 claude:
   tools:
     "aqua:anthropics/claude-code": "2.1.323"   # the version of the agent CLI
@@ -139,6 +140,7 @@ claude:
 - With no `tools` (the default), the run has no installer and uses only the image, as before.
 - The first run on a runner host downloads the tools (for example about 30 seconds for Claude Code, Java, and Node.js). The next runs only copy them (a few seconds).
 - The volume of an environment must not use `/opt/mise`, and no environment can mount the tool cache volume.
+- `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `vars`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.
 
 ### Add a repository
 
@@ -169,6 +171,8 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
+    vars:                               # plain variables of the agent container. Not for secrets: use "env" (see "Project secrets")
+      CARGO_TARGET_DIR: /cache/cargo-target
     docker: false                       # true: each run gets its own Docker daemon, for example for Testcontainers
 
 github:

@@ -284,6 +284,9 @@ export const FileSchema = z.object({
           ),
           files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
           env: z.record(EnvName, SecretName),
+          vars: z
+            .record(EnvName, z.string())
+            .describe('The plain variables of the agent container, for example the cache paths. Not for secrets.'),
           docker: z.boolean(),
           tools: Tools.describe(
             'The mise tools of the environment. Not empty: the installer puts them and the agent CLI in each run.',

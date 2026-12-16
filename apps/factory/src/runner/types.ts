@@ -7,6 +7,7 @@ export interface WorkspaceSpec {
   runId: string;
   image: string;
   env: Record<string, string>;
+  vars?: Record<string, string>;
   volumes?: { name: string; path: string }[];
   docker?: boolean;
   tools?: ToolsSpec;
