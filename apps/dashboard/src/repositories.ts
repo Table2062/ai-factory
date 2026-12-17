@@ -70,7 +70,8 @@ export function buildItem(form: ItemForm, defaults: Item, base: Item = {}): Item
   set('label', form.label.trim(), form.label.trim() === '');
   set('runsOn', form.runsOn, form.runsOn.length === 0);
   set('agent', form.agent, form.agent === '');
-  set('environment', form.environment, form.environment === '');
+  const environment = isMap(base.environment) ? { ...base.environment, name: form.environment } : form.environment;
+  set('environment', environment, form.environment === '');
   set('authors', form.authors, form.authors === '');
   const access: Item = { ...mapOf(base.access) };
   if (form.viewers.length > 0) access.viewers = form.viewers;
@@ -88,7 +89,7 @@ export function formFromItem(item: Item): ItemForm {
     label: asString(item.label),
     runsOn: asStrings(item.runsOn),
     agent: asString(item.agent),
-    environment: asString(item.environment),
+    environment: isMap(item.environment) ? asString(item.environment.name) : asString(item.environment),
     authors: asString(item.authors),
     viewers: asStrings(access.viewers),
     approvers: asStrings(access.approvers),

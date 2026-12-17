@@ -200,6 +200,26 @@ const ToolVersion = z
   .regex(/^[A-Za-z0-9][A-Za-z0-9._+-]*$/, 'use a mise version, for example 21 or zulu-21.54.201.0');
 const Tools = z.record(ToolName, ToolVersion);
 
+const RepoEnvironment = z.union(
+  [
+    z.string().min(1),
+    z
+      .object({
+        name: z.string().min(1).describe('The name of an environment template.'),
+        tools: Tools.optional().describe('More mise tools, or other versions of the tools of the template.'),
+        env: z
+          .record(VarName, z.string())
+          .optional()
+          .describe('More plain variables, or other values of the plain variables of the template. No secrets.'),
+      })
+      .strict(),
+  ],
+  {
+    error:
+      'use the name of an environment, or { name, tools, env }. Each value of env is a plain string: a repository cannot add a secret',
+  },
+);
+
 const AgentSettings = z
   .object({
     models: ModelMap,
@@ -372,7 +392,9 @@ export const FileSchema = z.object({
           label: z.string().min(1).describe('The label that starts a task.'),
           authors: AuthorsMode.describe('trusted: only trusted authors start a task. any: all authors.'),
           runsOn: z.array(z.string().min(1)).describe('The runner labels that a run of this repository can use.'),
-          environment: z.string().optional().describe('The name of an environment template.'),
+          environment: RepoEnvironment.optional().describe(
+            'The name of an environment template, or { name, tools, env } to change its tools and plain variables.',
+          ),
           mcp: z
             .array(McpServerName)
             .refine((m) => new Set(m).size === m.length, 'a server is two times in the list')
@@ -452,6 +474,20 @@ export function secretEnv(env: EnvironmentEnv): Record<string, string> {
   );
 }
 
+export function repoEnvironment(
+  config: Pick<Config, 'environments'>,
+  repo: Pick<RepoConfig, 'environment' | 'environmentOverride'>,
+): EnvironmentTemplate | undefined {
+  const template = repo.environment ? config.environments[repo.environment] : undefined;
+  const override = repo.environmentOverride;
+  if (!template || !override) return template;
+  return {
+    ...template,
+    tools: { ...template.tools, ...override.tools },
+    env: { ...template.env, ...override.env },
+  };
+}
+
 export interface WithRepoConfig {
   repo: string;
   path: string;
@@ -460,7 +496,19 @@ export interface WithRepoConfig {
   auth: GitHubAuth;
 }
 
-export type RepoConfig = Omit<FileConfig['repositories'][number], 'with' | 'tokenEnv' | 'app' | 'jira'> & {
+export type EnvironmentTemplate = FileConfig['environments'][string];
+
+export interface EnvironmentOverride {
+  tools: Record<string, string>;
+  env: Record<string, string>;
+}
+
+export type RepoConfig = Omit<
+  FileConfig['repositories'][number],
+  'with' | 'tokenEnv' | 'app' | 'jira' | 'environment'
+> & {
+  environment?: string;
+  environmentOverride?: EnvironmentOverride;
   auth: GitHubAuth;
   jira?: JiraSettings;
   with: WithRepoConfig[];

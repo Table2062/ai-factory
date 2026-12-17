@@ -1,15 +1,15 @@
 import type { Agent } from '../agent/types';
-import { type Config, plainEnv } from '../config';
+import { type Config, plainEnv, type RepoConfig, repoEnvironment } from '../config';
 import type { WorkspaceSpec } from '../runner/types';
 
 export function workspaceSpec(
   config: Pick<Config, 'environments' | 'toolcache'>,
-  repo: { environment?: string },
+  repo: Pick<RepoConfig, 'environment' | 'environmentOverride'>,
   agent: Pick<Agent, 'defaultImage' | 'tools'>,
   taskId: number,
   runId: string,
 ): WorkspaceSpec {
-  const environment = repo.environment ? config.environments[repo.environment] : undefined;
+  const environment = repoEnvironment(config, repo);
   const environmentTools = environment?.tools ?? {};
   const spec: WorkspaceSpec = {
     taskId,

@@ -142,6 +142,27 @@ claude:
 - The volume of an environment must not use `/opt/mise`, and no environment can mount the tool cache volume.
 - `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `env`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.
 
+#### Change an environment for one repository
+
+A repository can add tools and plain variables to its environment template, or change their values. Then a small difference needs no new template. Write `environment` as a map:
+
+```yaml
+repositories:
+  - repo: example/app
+    environment:
+      name: java21                # the template from "environments"
+      tools:
+        java: "zulu-17.60.17.0"   # replaces the version of the template
+        node: "24.12.0"           # adds a tool
+      env:
+        UV_CACHE_DIR: /cache/uv   # adds a plain variable or replaces its value
+```
+
+- Only `name`, `tools`, and `env` are permitted. For another image, other volumes, `files`, or `docker`, make a new template.
+- Each value of `env` is a plain string. A repository cannot add a secret, and it cannot change a variable that the template gets from a secret. Give the secrets in the template (see "Project secrets").
+- `tools` on a template with no `tools` starts the installer for this repository.
+- The **Repositories** page of the dashboard changes only `name`. It keeps `tools` and `env`. Change them in **Advanced YAML**.
+
 ### Add a repository
 
 Each repository has an entry in `repositories` in `factory.yaml`:
@@ -154,7 +175,7 @@ repositories:
     label: factory                 # the factory takes the issues with this label. Default: factory
     authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
     runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
-    environment: rust-tauri        # a template from "environments". No value: the image of the agent
+    environment: rust-tauri        # a template from "environments", or a map: name, tools, env. No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
       name: Your Name

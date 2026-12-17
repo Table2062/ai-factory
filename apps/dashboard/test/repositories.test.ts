@@ -96,6 +96,16 @@ describe('form and YAML sync', () => {
     expect(buildItem(form, {}, item)).toEqual(item);
   });
 
+  it('keeps the tools and env of an environment in the map form', () => {
+    const item = { environment: { name: 'rust', tools: { node: '24' }, env: { A: 'b' } } };
+    const form = formFromItem(item);
+    expect(form.environment).toBe('rust');
+    expect(buildItem({ ...form, environment: 'java' }, {}, item)).toEqual({
+      environment: { name: 'java', tools: { node: '24' }, env: { A: 'b' } },
+    });
+    expect(buildItem({ ...form, environment: '' }, {}, item)).toEqual({});
+  });
+
   it('refuses a text that is not a map', () => {
     expect(yamlToItem('- a')).toMatchObject({ ok: false });
     expect(yamlToItem('a: [')).toMatchObject({ ok: false });

@@ -371,6 +371,53 @@ repositories:
     ).toThrow(/environment "missing" of org\/two does not exist/);
   });
 
+  it('reads the name, the tools, and the plain variables of an environment of a repository', () => {
+    const config = load(`${base}
+repositories:
+  - repo: org/one
+    tokenEnv: ONE_TOKEN
+    environment: akamai-tools
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment:
+      name: akamai-tools
+      tools: { node: "24" }
+      env: { UV_CACHE_DIR: /cache/uv }
+`);
+    expect(config.repositories[0]?.environment).toBe('akamai-tools');
+    expect(config.repositories[0]?.environmentOverride).toBeUndefined();
+    expect(config.repositories[1]?.environment).toBe('akamai-tools');
+    expect(config.repositories[1]?.environmentOverride).toEqual({
+      tools: { node: '24' },
+      env: { UV_CACHE_DIR: '/cache/uv' },
+    });
+  });
+
+  it.each([
+    ['a secret value', 'env: { TOKEN: { secret: api-token } }', /cannot add a secret/],
+    ['a reserved variable', 'env: { PATH: /x }', /must not set the variable PATH/],
+    ['a secret variable of the template', 'env: { API_TOKEN: plain }', /secret of the environment "tools"/],
+    ['an unknown key', 'image: other:1', /Unrecognized key: "image"/],
+    ['a missing template', 'name: nope', /environment "nope" of org\/two does not exist/],
+  ])('rejects an environment of a repository with %s', (_, line, error) => {
+    expect(() =>
+      load(`publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+secrets:
+  api-token: { env: API_TOKEN }
+environments:
+  tools:
+    image: factory/agent:1
+    env: { API_TOKEN: { secret: api-token } }
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment:
+      ${line.startsWith('name:') ? line : `name: tools\n      ${line}`}
+`),
+    ).toThrow(error);
+  });
+
   it('reads the secrets and the grants of an environment', () => {
     const config = load(`publicUrl: http://localhost:8080
 gitAuthor: { name: Factory, email: factory@example.com }

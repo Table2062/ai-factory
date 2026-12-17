@@ -42,4 +42,27 @@ describe('workspaceSpec', () => {
       tools: { 'aqua:anthropics/claude-code': '2.1.400', java: 'zulu-21' },
     });
   });
+
+  it('adds the tools and the plain variables of the repository to its environment', () => {
+    const spec = workspaceSpec(
+      config,
+      {
+        environment: 'gradle',
+        environmentOverride: {
+          tools: { node: '24' },
+          env: { GRADLE_USER_HOME: '/cache/g2', UV_CACHE_DIR: '/cache/uv' },
+        },
+      },
+      agent,
+      1,
+      'r',
+    );
+    expect(spec.vars).toEqual({ GRADLE_USER_HOME: '/cache/g2', UV_CACHE_DIR: '/cache/uv' });
+    expect(spec.tools?.tools).toEqual({ 'aqua:anthropics/claude-code': '2.1.323', node: '24' });
+  });
+
+  it('changes the version of a tool of the environment', () => {
+    const repo = { environment: 'java', environmentOverride: { tools: { java: 'zulu-17' }, env: {} } };
+    expect(workspaceSpec(config, repo, agent, 1, 'r').tools?.tools).toMatchObject({ java: 'zulu-17' });
+  });
 });

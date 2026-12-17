@@ -4,6 +4,7 @@ import {
   AZURE_ENV,
   type Config,
   type ConfigError,
+  type EnvironmentOverride,
   type FileConfig,
   SECRET_REF,
   pipelineLayers,
@@ -50,6 +51,26 @@ function reservedEnvNames(data: FileConfig): Set<string> {
   ]);
 }
 
+const forbiddenVar = (reserved: Set<string>, v: string) =>
+  reserved.has(v) || v.startsWith('FACTORY_') || v.startsWith('MISE_') || RUNNER_VARS.has(v);
+
+function overrideErrors(data: FileConfig, repo: string, name: string, override: EnvironmentOverride): string[] {
+  const template = data.environments[name];
+  if (!template) return [];
+  const reserved = reservedEnvNames(data);
+  const secretVars = secretEnv(template.env);
+  const errors: string[] = [];
+  for (const v of Object.keys(override.env)) {
+    if (forbiddenVar(reserved, v)) errors.push(`${repo} must not set the variable ${v}.`);
+    else if (secretVars[v])
+      errors.push(`${repo} must not change the variable ${v}: it is a secret of the environment "${name}".`);
+  }
+  const clash = template.volumes.find((v) => v.path === TOOLS_DIR || v.path.startsWith(`${TOOLS_DIR}/`));
+  if (Object.keys(override.tools).length > 0 && clash)
+    errors.push(`${repo} adds "tools", but the environment "${name}" has a volume on ${clash.path}.`);
+  return errors;
+}
+
 export function environmentErrors(data: FileConfig): ConfigError[] {
   const errors: ConfigError[] = [];
   const fail = (key: string, message: string) => void errors.push({ key, message });
@@ -64,8 +85,7 @@ export function environmentErrors(data: FileConfig): ConfigError[] {
     const dupPath = paths.find((p, i) => paths.indexOf(p) !== i);
     if (dupPath) fail(key, `the environment "${name}" has two secret files with the path ${dupPath}.`);
     for (const v of Object.keys(e.env)) {
-      if (reserved.has(v) || v.startsWith('FACTORY_') || v.startsWith('MISE_') || RUNNER_VARS.has(v))
-        fail(key, `the environment "${name}" must not set the variable ${v}.`);
+      if (forbiddenVar(reserved, v)) fail(key, `the environment "${name}" must not set the variable ${v}.`);
     }
     for (const [v, value] of Object.entries(plainEnv(e.env))) {
       if (data.secrets[value])
@@ -223,11 +243,21 @@ export function resolveRepositories(data: FileConfig): {
   };
   const repositories: { index: number; repo: RepoConfig }[] = [];
   const jiraPlaces = new Map<string, string>();
-  data.repositories.forEach(({ tokenEnv, app, jira, ...r }, index) => {
+  data.repositories.forEach(({ tokenEnv, app, jira, environment: envSetting, ...r }, index) => {
     const key = `repositories.${index}`;
     const before = errors.length;
-    if (r.environment && !data.environments[r.environment]) {
-      fail(`${key}.environment`, `the environment "${r.environment}" of ${r.repo} does not exist.`);
+    const {
+      name: environment,
+      tools,
+      env,
+    } = typeof envSetting === 'string' ? { name: envSetting } : (envSetting ?? {});
+    const environmentOverride: EnvironmentOverride | undefined =
+      tools || env ? { tools: tools ?? {}, env: env ?? {} } : undefined;
+    if (environment && !data.environments[environment]) {
+      fail(`${key}.environment`, `the environment "${environment}" of ${r.repo} does not exist.`);
+    }
+    if (environment && environmentOverride) {
+      for (const m of overrideErrors(data, r.repo, environment, environmentOverride)) fail(`${key}.environment`, m);
     }
     const auth = resolveAuth(key, r.repo, { tokenEnv, app });
     if (!auth && errors.length === before) fail(key, `${r.repo} has no GitHub access. Set "app" or "tokenEnv".`);
@@ -269,7 +299,14 @@ export function resolveRepositories(data: FileConfig): {
     if (auth && errors.length === before)
       repositories.push({
         index,
-        repo: { ...r, auth, with: withRepos, ...(jiraSettings ? { jira: jiraSettings } : {}) },
+        repo: {
+          ...r,
+          ...(environment ? { environment } : {}),
+          ...(environmentOverride ? { environmentOverride } : {}),
+          auth,
+          with: withRepos,
+          ...(jiraSettings ? { jira: jiraSettings } : {}),
+        },
       });
   });
   return { repositories, errors };
