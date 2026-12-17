@@ -29,6 +29,7 @@ import { PipelineLayer, PipelineLimits } from './pipeline/schema';
 export const DEFAULTS_PATH = fileURLToPath(new URL('../factory.defaults.yaml', import.meta.url));
 const RepoName = z.string().regex(/^[A-Za-z0-9_-]+\/[A-Za-z0-9._-]+$/, 'use the form owner/name');
 const EnvName = z.string().regex(/^[A-Z_][A-Z0-9_]*$/, 'use the name of an environment variable');
+const VarName = z.string().regex(/^[A-Za-z_][A-Za-z0-9_]*$/, 'use the name of an environment variable');
 const GitAuthor = z.object({ name: z.string().min(1), email: z.string().email() });
 export const WithPath = z
   .string()
@@ -191,11 +192,40 @@ const IdTokenProvider = z
   .strict();
 const AuthProvider = z.discriminatedUnion('flow', [CodeProvider, IdTokenProvider]);
 
+const ToolName = z
+  .string()
+  .regex(/^[A-Za-z0-9@][A-Za-z0-9@:/._-]*$/, 'use a mise tool name, for example java or aqua:owner/repo');
+const ToolVersion = z
+  .string({ error: 'write the version as a string in quotes, for example "8.10"' })
+  .regex(/^[A-Za-z0-9][A-Za-z0-9._+-]*$/, 'use a mise version, for example 21 or zulu-21.54.201.0');
+const Tools = z.record(ToolName, ToolVersion);
+
+const RepoEnvironment = z.union(
+  [
+    z.string().min(1),
+    z
+      .object({
+        name: z.string().min(1).describe('The name of an environment template.'),
+        tools: Tools.optional().describe('More mise tools, or other versions of the tools of the template.'),
+        env: z
+          .record(VarName, z.string())
+          .optional()
+          .describe('More plain variables, or other values of the plain variables of the template. No secrets.'),
+      })
+      .strict(),
+  ],
+  {
+    error:
+      'use the name of an environment, or { name, tools, env }. Each value of env is a plain string: a repository cannot add a secret',
+  },
+);
+
 const AgentSettings = z
   .object({
     models: ModelMap,
     credentialEnv: z.array(EnvName).min(1),
     image: z.string().min(1),
+    tools: Tools.describe('The mise tools of the agent CLI. The installer adds them to an environment with "tools".'),
   })
   .strict();
 
@@ -274,12 +304,29 @@ export const FileSchema = z.object({
             z.object({ name: z.string().regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/), path: z.string().startsWith('/') }),
           ),
           files: z.array(z.object({ secret: SecretName, path: SecretPath }).strict()),
-          env: z.record(EnvName, SecretName),
+          env: z
+            .record(VarName, z.union([z.string(), z.object({ secret: SecretName }).strict()]))
+            .describe(
+              'The variables of the agent container. A string is a plain value. { secret: name } is a project secret.',
+            ),
           docker: z.boolean(),
+          tools: Tools.describe(
+            'The mise tools of the environment. Not empty: the installer puts them and the agent CLI in each run.',
+          ),
         })
         .strict(),
     )
     .describe('The environment templates by name.'),
+  toolcache: z
+    .object({
+      image: z.string().min(1).describe('The image of the installer. It must have mise, flock, and jq.'),
+      volume: z
+        .string()
+        .regex(/^[a-zA-Z0-9][a-zA-Z0-9_.-]*$/)
+        .describe('The Docker volume on each runner host that keeps the installed tools.'),
+    })
+    .strict()
+    .describe('The tool cache of the runners for the environments with "tools".'),
   mcpServers: z
     .record(McpServerName, McpServer)
     .describe('The MCP servers by name. A repository grants them in "mcp".'),
@@ -345,7 +392,9 @@ export const FileSchema = z.object({
           label: z.string().min(1).describe('The label that starts a task.'),
           authors: AuthorsMode.describe('trusted: only trusted authors start a task. any: all authors.'),
           runsOn: z.array(z.string().min(1)).describe('The runner labels that a run of this repository can use.'),
-          environment: z.string().optional().describe('The name of an environment template.'),
+          environment: RepoEnvironment.optional().describe(
+            'The name of an environment template, or { name, tools, env } to change its tools and plain variables.',
+          ),
           mcp: z
             .array(McpServerName)
             .refine((m) => new Set(m).size === m.length, 'a server is two times in the list')
@@ -411,6 +460,33 @@ export const ItemDefaults = z
   .strict();
 
 export type FileConfig = z.infer<typeof FileSchema>;
+export type EnvironmentEnv = FileConfig['environments'][string]['env'];
+
+export function plainEnv(env: EnvironmentEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).flatMap(([name, value]) => (typeof value === 'string' ? [[name, value]] : [])),
+  );
+}
+
+export function secretEnv(env: EnvironmentEnv): Record<string, string> {
+  return Object.fromEntries(
+    Object.entries(env).flatMap(([name, value]) => (typeof value === 'string' ? [] : [[name, value.secret]])),
+  );
+}
+
+export function repoEnvironment(
+  config: Pick<Config, 'environments'>,
+  repo: Pick<RepoConfig, 'environment' | 'environmentOverride'>,
+): EnvironmentTemplate | undefined {
+  const template = repo.environment ? config.environments[repo.environment] : undefined;
+  const override = repo.environmentOverride;
+  if (!template || !override) return template;
+  return {
+    ...template,
+    tools: { ...template.tools, ...override.tools },
+    env: { ...template.env, ...override.env },
+  };
+}
 
 export interface WithRepoConfig {
   repo: string;
@@ -420,7 +496,19 @@ export interface WithRepoConfig {
   auth: GitHubAuth;
 }
 
-export type RepoConfig = Omit<FileConfig['repositories'][number], 'with' | 'tokenEnv' | 'app' | 'jira'> & {
+export type EnvironmentTemplate = FileConfig['environments'][string];
+
+export interface EnvironmentOverride {
+  tools: Record<string, string>;
+  env: Record<string, string>;
+}
+
+export type RepoConfig = Omit<
+  FileConfig['repositories'][number],
+  'with' | 'tokenEnv' | 'app' | 'jira' | 'environment'
+> & {
+  environment?: string;
+  environmentOverride?: EnvironmentOverride;
   auth: GitHubAuth;
   jira?: JiraSettings;
   with: WithRepoConfig[];

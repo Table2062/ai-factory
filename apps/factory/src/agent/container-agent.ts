@@ -37,6 +37,7 @@ export interface ContainerAgentSettings {
   models: Record<ModelTier, string>;
   credentialEnv: string[];
   image: string;
+  tools?: Record<string, string>;
 }
 
 function shallowRootOf(repo: RepositoryInput): string {
@@ -64,6 +65,10 @@ export abstract class ContainerAgent implements Agent {
 
   get defaultImage(): string {
     return this.settings.image;
+  }
+
+  get tools(): Record<string, string> {
+    return this.settings.tools ?? {};
   }
 
   modelFor(tier: ModelTier): string | null {

@@ -10,7 +10,7 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
 1. Get a model token and set `agent` (`claude-code`, `copilot-cli`, or `opencode`). See steps 4 and 5 in [Make the configuration](#make-the-configuration).
 2. Give the factory access to GitHub with a GitHub App or a token, and set `github.write: true`. See [GitHub access: an App or a token](#github-access-an-app-or-a-token).
-3. Get the agent images. The default images `ghcr.io/akuchin/ai-factory/<name>:1` are private to the author. Build them with `pnpm images`, or push them to your registry. See step 6 in [Make the configuration](#make-the-configuration) and [Private agent images](#private-agent-images).
+3. Get the agent images. The default images `ghcr.io/akuchin/ai-factory/<name>:1` are private to the author. Build them with `pnpm images agent-base`, or push them to your registry. See step 6 in [Make the configuration](#make-the-configuration) and [Private agent images](#private-agent-images).
 4. Add a runner with `type: docker` to `runners`, and put its name or a label in `runsOn` of the repository. See [Runner labels](#runner-labels).
 5. Add the entry of the repository to `repositories`. See [Add a repository](#add-a-repository).
 6. Make the issue label of the repository on GitHub (`label`, default `factory`): `gh label create factory -R <owner>/<repo>`, or **Create label** on the Repositories page. See [Add a repository from the dashboard](#add-a-repository-from-the-dashboard).
@@ -63,17 +63,19 @@ The quick start uses the simulated agent. For a real agent, do these steps:
 
    For OpenCode (`agent: opencode`), set the key variable of your model provider, for example `OPENAI_API_KEY`, and set `opencode.models` to `provider/model` IDs of that provider (`openai/gpt-6.1-sol`). The compose file passes `ANTHROPIC_API_KEY`, `OPENAI_API_KEY`, `GOOGLE_GENERATIVE_AI_API_KEY`, and `OPENROUTER_API_KEY`. For another variable, add it to `compose.override.yaml` and to `opencode.credentialEnv`. The `opencode` command gets each variable that is set.
 
-6. Get the agent images. The workflow `Images` builds them in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/<name>:1`) when a file in `infra/images/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build them on your machine (for example, to test a change of a Dockerfile with `pull: never`):
+6. Get the agent images. The workflow `Images` builds only `ai-factory-base` in GitHub Container Registry of the repository (`ghcr.io/<owner>/<repo>/ai-factory-base:1`) when a file in `infra/images/ai-factory-base/` changes, for `linux/amd64` and `linux/arm64`. In a fork, the workflow pushes to the registry of the fork. The workflow does not build `agent-base` and the `agent-*` images. Their packages that are in the registry stay, and the factory pulls them. The packages are private: the factory needs a registry login to pull them (see [Private agent images](#private-agent-images)). To build the images on your machine (for example, to test a change of a Dockerfile with `pull: never`):
 
    ```sh
-   pnpm images              # all images
-   pnpm images agent-node   # one image
-   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images   # the names of your registry
+   pnpm images                         # only ai-factory-base
+   pnpm images agent-base agent-node   # an agent-* image needs agent-base
+   FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory pnpm images agent-base   # the names of your registry
    ```
 
    The default names are `ghcr.io/akuchin/ai-factory/<name>:1`. Only the author can pull them. With the default `pull: missing`, a runner uses the image of `pnpm images` on its host and does not pull it. For a remote runner, push the images to your registry and set their names in `factory.yaml`: `claude.image`, `copilot.image`, and `opencode.image` give the image of a repository with no `environment`, and `environments.<name>.image` gives the image of a template.
 
-   `agent-base` is the base image: Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`. The other images are examples of project images. They start from the base image and add the tools of one project:
+   `ai-factory-base` is the base image for an environment with `tools`: Debian, Git, mise, `mermaid-check`, `unzip`, `nc`, and `lsof`. It has no agent and no language: the installer puts them in each run (see [Tools from the tool cache](#tools-from-the-tool-cache)).
+
+   `agent-base` is the base image of the other images: Node.js, Git, Claude Code, Copilot CLI, OpenCode, and `mermaid-check`. The other images are examples of project images. They start from `agent-base` and add the tools of one project:
 
    - `agent-node`: pnpm, shellcheck, and Helm for Node.js projects, for example this repository.
    - `agent-java25-gradle`: Azul Zulu JDK 25 and `mongod` for Java projects with Gradle.
@@ -106,6 +108,62 @@ The agent images contain Claude Code and Copilot CLI. Their licenses give no per
 
 The file contains the token in base64, not encrypted. When the token expires, do step 2 again with a new token. On a factory server, the same token can also pull the factory image.
 
+### Tools from the tool cache
+
+An environment template can give a list of [mise](https://mise.jdx.dev/registry.html) tools in `tools`. Then the image needs no agent and no language: use `ai-factory-base`. Before each run of the environment, the factory:
+
+1. Starts the installer: a short container of `toolcache.image`. It has the network, the volume `toolcache.volume` of the runner host, and no secrets and no code of the repository. It installs the tools of the environment and the agent CLI (`claude.tools`, `copilot.tools`, or `opencode.tools`) with mise. A tool that the volume already has needs no download.
+2. Copies the tools into a new volume of the run. The agent container gets this copy on `/opt/mise`, and `PATH` and the variables of the tools (for example `JAVA_HOME`). The agent does not see the tool cache. The factory removes the volume of the run with its container.
+
+```yaml
+# factory.yaml
+environments:
+  java21:
+    image: ghcr.io/akuchin/ai-factory/ai-factory-base:1
+    tools:
+      java: "zulu-21.54.201.0"     # a mise tool and its version
+      gradle: "8.14.3"
+      "aqua:helm/helm": "4.3.2"
+    volumes:
+      - name: factory-cache-gradle
+        path: /cache
+    env:
+      GRADLE_USER_HOME: /cache/gradle   # a plain variable of the agent container
+claude:
+  tools:
+    "aqua:anthropics/claude-code": "2.1.323"   # the version of the agent CLI
+```
+
+- Write each version in quotes. YAML reads `8.10` as the number 8.1.
+- The factory locks a version text (for example `zulu-21`) at its first use: it keeps the exact version, the download addresses, and the checksums in its database. All runs then get the same build until an admin does a **Re-lock**. A changed download stops the run with an error that names the tool. To keep a build apart from other environments that use a shorter version text, write an exact version (for example `zulu-21.54.201.0`). The log of the run shows each installed tool with its exact version and checksum, and the time of the installation.
+- The first run with a new version text needs the network of the runner one more time, for the lock.
+- `tools` can be on any image, also on an image of `agent-base`. The tools of the run go before the tools of the image in `PATH`.
+- With no `tools` (the default), the run has no installer and uses only the image, as before.
+- The first run on a runner host downloads the tools (for example about 30 seconds for Claude Code, Java, and Node.js). The next runs only copy them (a few seconds).
+- The volume of an environment must not use `/opt/mise`, and no environment can mount the tool cache volume.
+- `ai-factory-base` sets no cache paths. Mount the cache volume on `/cache` and set the cache paths in `env`, for example `UV_CACHE_DIR: /cache/uv` or `npm_config_store_dir: /cache/pnpm-store`. Do not mount a volume on a folder that the image does not have, for example `/home/agent/.gradle`: Docker makes this folder for root, and the agent cannot write to it.
+
+#### Change an environment for one repository
+
+A repository can add tools and plain variables to its environment template, or change their values. Then a small difference needs no new template. Write `environment` as a map:
+
+```yaml
+repositories:
+  - repo: example/app
+    environment:
+      name: java21                # the template from "environments"
+      tools:
+        java: "zulu-17.60.17.0"   # replaces the version of the template
+        node: "24.12.0"           # adds a tool
+      env:
+        UV_CACHE_DIR: /cache/uv   # adds a plain variable or replaces its value
+```
+
+- Only `name`, `tools`, and `env` are permitted. For another image, other volumes, `files`, or `docker`, make a new template.
+- Each value of `env` is a plain string. A repository cannot add a secret, and it cannot change a variable that the template gets from a secret. Give the secrets in the template (see "Project secrets").
+- `tools` on a template with no `tools` starts the installer for this repository.
+- The **Repositories** page of the dashboard changes only `name`. It keeps `tools` and `env`. Change them in **Advanced YAML**.
+
 ### Add a repository
 
 Each repository has an entry in `repositories` in `factory.yaml`:
@@ -118,7 +176,7 @@ repositories:
     label: factory                 # the factory takes the issues with this label. Default: factory
     authors: trusted               # trusted: owner, member, collaborator, or Bot. any: all authors. Default: trusted
     runsOn: [local-docker]         # the runner labels. Empty: "No runners" (see "Runner labels")
-    environment: rust-tauri        # a template from "environments". No value: the image of the agent
+    environment: rust-tauri        # a template from "environments", or a map: name, tools, env. No value: the image of the agent
     agent: copilot-cli             # optional: the agent of this repository. No value: "agent" of the factory
     gitAuthor:                     # optional: the Git author of this repository. No value: gitAuthor of the factory
       name: Your Name
@@ -135,6 +193,8 @@ environments:
         path: /cache
       - name: factory-cargo-registry
         path: /usr/local/cargo/registry
+    env:                                # the variables of the agent container. A string is a plain value
+      CARGO_TARGET_DIR: /cache/cargo-target   # a secret is { secret: name } (see "Project secrets")
     docker: false                       # true: each run gets its own Docker daemon, for example for Testcontainers
 
 github:
@@ -296,7 +356,7 @@ environments:
       - secret: akamai-edgerc
         path: /home/agent/.edgerc        # the path in the agent container
     env:
-      AKAMAI_DEBUG_CLIENT: akamai-debug-client   # the variable in the agent container
+      AKAMAI_DEBUG_CLIENT: { secret: akamai-debug-client }   # the variable in the agent container
 ```
 
 ```yaml
@@ -318,6 +378,7 @@ steps:
 2. For a secret with `env`, set the variable in your shell (for example in `mise.local.toml`) and add it to the `factory` service in `compose.override.yaml`.
 3. Restart the factory: `pnpm run up`. Not `pnpm up`: it is the pnpm command `update`.
 
+- In `env`, a string is a plain value: each step gets it, and `docker inspect` shows it. Only `{ secret: name }` is a secret. The factory refuses a string that is the name of a secret, for example the old form `AKAMAI_DEBUG_CLIENT: akamai-debug-client`.
 - A step gets only the secrets in its list, and only if the template grants them. The spec step gets no secrets.
 - The prepare script and the agent get the secrets. The check of the factory does not get them.
 - The run log hides the values. The container has open network access, so the agent can read and send the secrets. Give only the secrets that a step needs, with the lowest permissions.
@@ -380,6 +441,8 @@ steps:
 | `agent` | `claude-code`, `copilot-cli`, `opencode`, or `simulated`. The simulated agent needs no tokens and no containers. `agent` of a repository replaces it for that repository. |
 | `claude.models` | The model of each model level (`x-strong`, `strong`, `base`, `light`) for Claude Code. The defaults are `fable`, `opus`, `sonnet`, and `haiku`. See [Model levels](PIPELINE.md#model-levels). |
 | `claude.image`, `copilot.image`, `opencode.image` | The image of the agent for a repository with no `environment`. The default is `ghcr.io/akuchin/ai-factory/agent-base:1`, which only the author can pull. See step 6 in [Make the configuration](#make-the-configuration). |
+| `claude.tools`, `copilot.tools`, `opencode.tools` | The mise tool of the agent CLI and its version. The installer adds it to each run of an environment with `tools`. See [Tools from the tool cache](#tools-from-the-tool-cache). |
+| `toolcache` | `image`: the image of the installer, with mise (default `ghcr.io/akuchin/ai-factory/ai-factory-base:1`). `volume`: the Docker volume of the installed tools on each runner host (default `factory-toolcache`). See [Tools from the tool cache](#tools-from-the-tool-cache). |
 | `claude.credentialEnv` | The names of the variables with the Claude credentials. The factory gives the first variable that is set to the agent container. |
 | `copilot.models` | The model of each model level for Copilot CLI: a Copilot model ID. The defaults are `claude-opus-5.5` (`x-strong` and `strong`), `claude-sonnet-5.5`, and `claude-haiku-5.5`. |
 | `copilot.credentialEnv` | The names of the variables with the Copilot token. The default is `COPILOT_GITHUB_TOKEN`, and `compose.yaml` passes it. The container gets the value as `COPILOT_GITHUB_TOKEN`. |

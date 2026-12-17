@@ -30,6 +30,7 @@ describe('loadConfig', () => {
       models: { 'x-strong': 'fable', strong: 'opus', base: 'sonnet', light: 'haiku' },
       credentialEnv: ['CLAUDE_CODE_OAUTH_TOKEN'],
       image: AGENT_BASE_IMAGE,
+      tools: { 'aqua:anthropics/claude-code': '2.1.323' },
     },
     github: { write: false, apps: {} },
     simulation: { stepSeconds: 12 },
@@ -43,6 +44,7 @@ describe('loadConfig', () => {
       ...defaults.claude,
       models: config.copilot.models,
       credentialEnv: ['COPILOT_GITHUB_TOKEN'],
+      tools: { 'aqua:github/copilot-cli': '1.0.112' },
     });
     expect(Object.keys(config.copilot.models).sort()).toEqual(Object.keys(defaults.claude.models).sort());
     expect(config.github).toEqual(defaults.github);
@@ -369,6 +371,53 @@ repositories:
     ).toThrow(/environment "missing" of org\/two does not exist/);
   });
 
+  it('reads the name, the tools, and the plain variables of an environment of a repository', () => {
+    const config = load(`${base}
+repositories:
+  - repo: org/one
+    tokenEnv: ONE_TOKEN
+    environment: akamai-tools
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment:
+      name: akamai-tools
+      tools: { node: "24" }
+      env: { UV_CACHE_DIR: /cache/uv }
+`);
+    expect(config.repositories[0]?.environment).toBe('akamai-tools');
+    expect(config.repositories[0]?.environmentOverride).toBeUndefined();
+    expect(config.repositories[1]?.environment).toBe('akamai-tools');
+    expect(config.repositories[1]?.environmentOverride).toEqual({
+      tools: { node: '24' },
+      env: { UV_CACHE_DIR: '/cache/uv' },
+    });
+  });
+
+  it.each([
+    ['a secret value', 'env: { TOKEN: { secret: api-token } }', /cannot add a secret/],
+    ['a reserved variable', 'env: { PATH: /x }', /must not set the variable PATH/],
+    ['a secret variable of the template', 'env: { API_TOKEN: plain }', /secret of the environment "tools"/],
+    ['an unknown key', 'image: other:1', /Unrecognized key: "image"/],
+    ['a missing template', 'name: nope', /environment "nope" of org\/two does not exist/],
+  ])('rejects an environment of a repository with %s', (_, line, error) => {
+    expect(() =>
+      load(`publicUrl: http://localhost:8080
+gitAuthor: { name: Factory, email: factory@example.com }
+secrets:
+  api-token: { env: API_TOKEN }
+environments:
+  tools:
+    image: factory/agent:1
+    env: { API_TOKEN: { secret: api-token } }
+repositories:
+  - repo: org/two
+    tokenEnv: TWO_TOKEN
+    environment:
+      ${line.startsWith('name:') ? line : `name: tools\n      ${line}`}
+`),
+    ).toThrow(error);
+  });
+
   it('reads the secrets and the grants of an environment', () => {
     const config = load(`publicUrl: http://localhost:8080
 gitAuthor: { name: Factory, email: factory@example.com }
@@ -379,7 +428,7 @@ environments:
   akamai-tools:
     image: factory/agent-akamai:1
     files: [{ secret: akamai-edgerc, path: /home/agent/.edgerc }]
-    env: { API_TOKEN: api-token }
+    env: { API_TOKEN: { secret: api-token } }
 repositories:
   - repo: org/two
     tokenEnv: TWO_TOKEN
@@ -397,10 +446,14 @@ repositories:
     ['a relative path', 'files: [{ secret: edgerc, path: home/.edgerc }]', /absolute path/],
     ['a path with ".."', 'files: [{ secret: edgerc, path: /home/agent/../x }]', /path of a file/],
     ['a quote in the path', `files: [{ secret: edgerc, path: "/home/agent/a'b" }]`, /absolute path/],
-    ['a variable of the factory', 'env: { FACTORY_STEP: edgerc }', /must not set the variable FACTORY_STEP/],
-    ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: edgerc }', /must not set the variable/],
-    ['an OpenCode key', 'env: { OPENAI_API_KEY: edgerc }', /must not set the variable/],
-    ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: edgerc }', /must not set the variable/],
+    [
+      'a variable of the factory',
+      'env: { FACTORY_STEP: { secret: edgerc } }',
+      /must not set the variable FACTORY_STEP/,
+    ],
+    ['the model token', 'env: { CLAUDE_CODE_OAUTH_TOKEN: { secret: edgerc } }', /must not set the variable/],
+    ['an OpenCode key', 'env: { OPENAI_API_KEY: { secret: edgerc } }', /must not set the variable/],
+    ['the Copilot token', 'env: { COPILOT_GITHUB_TOKEN: { secret: edgerc } }', /must not set the variable/],
   ])('rejects %s', (_name, line, error) => {
     expect(() =>
       load(`publicUrl: http://localhost:8080
@@ -430,7 +483,7 @@ secrets:
 environments:
   akamai-tools:
     image: factory/agent-akamai:1
-    env: { ${name}: edgerc }
+    env: { ${name}: { secret: edgerc } }
 repositories:
   - repo: org/two
     tokenEnv: TWO_TOKEN

@@ -200,7 +200,49 @@ pipelineLimits: { maxFixRounds: 4, maxPrRounds: 2 }
       },
       credentialEnv: ['ANTHROPIC_API_KEY', 'OPENAI_API_KEY', 'GOOGLE_GENERATIVE_AI_API_KEY', 'OPENROUTER_API_KEY'],
       image: 'ghcr.io/akuchin/ai-factory/agent-base:1',
+      tools: { 'aqua:anomalyco/opencode': '1.19.6' },
     });
+  });
+
+  it('gives no tools to an environment, and the tool cache of the base image', () => {
+    const config = load(`${minimal}environments:\n  plain: { image: img }\n`);
+    expect(config.environments.plain?.tools).toEqual({});
+    expect(config.toolcache).toEqual({
+      image: 'ghcr.io/akuchin/ai-factory/ai-factory-base:1',
+      volume: 'factory-toolcache',
+    });
+  });
+
+  it('refuses a tool version that is a number, and a volume of the tool cache in an environment', () => {
+    expect(() => load(`${minimal}environments:\n  j: { image: img, tools: { gradle: 8.10 } }\n`)).toThrow(
+      /version as a string in quotes/,
+    );
+    const env = (volume: string) =>
+      `${minimal}environments:\n  j:\n    image: img\n    tools: { java: "21" }\n    volumes: [${volume}]\n`;
+    expect(() => load(env('{ name: factory-toolcache, path: /cache }'))).toThrow(/must not mount the tool cache/);
+    expect(() => load(env('{ name: c, path: /opt/mise/x }'))).toThrow(/must not use the path \/opt\/mise\/x/);
+  });
+
+  it('reads plain values and secrets in env, and refuses a variable of the runner', () => {
+    const vars = (v: string) =>
+      `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { ${v} } }\n`;
+    expect(
+      load(vars('GRADLE_USER_HOME: /cache/gradle, npm_config_store_dir: /cache/pnpm, T: { secret: s }')).environments.j
+        ?.env,
+    ).toEqual({
+      GRADLE_USER_HOME: '/cache/gradle',
+      npm_config_store_dir: '/cache/pnpm',
+      T: { secret: 's' },
+    });
+    expect(() => load(vars('"A-B": x'))).toThrow(/env.A-B: Invalid key in record/);
+    expect(() => load(vars('T: { secret: missing }'))).toThrow(/uses the secret "missing"/);
+    for (const name of ['PATH', 'DOCKER_HOST', 'MISE_DATA_DIR', 'FACTORY_X', 'CLAUDE_CODE_OAUTH_TOKEN'])
+      expect(() => load(vars(`${name}: x`))).toThrow(new RegExp(`must not set the variable ${name}`));
+  });
+
+  it('refuses a plain value that is the name of a secret, the old form of a secret', () => {
+    const old = `${minimal}secrets: { s: { env: S_VALUE } }\nenvironments:\n  j: { image: img, env: { T: s } }\n`;
+    expect(() => load(old)).toThrow(/the variable T of the environment "j" is "s", the name of a secret/);
   });
 
   it('gives the agent of the repository over a step agent in "pipeline" of the factory', () => {

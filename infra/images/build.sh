@@ -1,23 +1,25 @@
 #!/bin/sh
-# Usage: pnpm images [agent-node ...]. With no names, it builds the base image first, then all project images.
+# Usage: pnpm images [ai-factory-base agent-base agent-node ...]. With no names, it builds only ai-factory-base.
+# An agent-* image needs agent-base: give both names, or build agent-base first.
 # Set FACTORY_IMAGE_REGISTRY to use your registry, for example FACTORY_IMAGE_REGISTRY=ghcr.io/you/ai-factory.
 set -eu
 cd "$(dirname "$0")/../.."
 
 registry=${FACTORY_IMAGE_REGISTRY:-ghcr.io/akuchin/ai-factory}
-names=$(echo ${*:-$(cd infra/images && ls -d agent-*)})
+names=${*:-ai-factory-base}
 
 build() {
-  if [ "$1" = agent-base ]; then
-    docker build -f infra/images/agent-base/Dockerfile -t "$registry/agent-base:1" .
-  else
-    docker build --build-arg "BASE=$registry/agent-base:1" -t "$registry/$1:1" "infra/images/$1"
-  fi
+  case "$1" in
+    ai-factory-base | agent-base) docker build -f "infra/images/$1/Dockerfile" -t "$registry/$1:1" . ;;
+    *) docker build --build-arg "BASE=$registry/agent-base:1" -t "$registry/$1:1" "infra/images/$1" ;;
+  esac
 }
 
-case " $names " in *" agent-base "*) build agent-base ;; esac
+for base in ai-factory-base agent-base; do
+  case " $names " in *" $base "*) build "$base" ;; esac
+done
 for name in $names; do
-  [ "$name" = agent-base ] || build "$name"
+  case "$name" in ai-factory-base | agent-base) ;; *) build "$name" ;; esac
 done
 
 docker pull docker:29.9.2-dind
